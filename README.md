@@ -274,9 +274,3 @@ The stored session may have expired. Delete the relevant file under `playwright/
 
 **Gmail polling times out**
 Verify that the `.env` file has valid OAuth2 credentials and that the Gmail account has access to the inbox receiving Salesforce verification emails. The polling window is 60 seconds with a 3-second interval.
-
-**Salesforce UI elements not found**
-Salesforce Lightning rendering can be slow. The framework uses a 2700x1200 viewport to prevent responsive layout shifts that hide elements. If elements still aren't found, check if Salesforce has updated its DOM structure.
-
-**"Cannot find module" errors**
-This project uses ES modules (`"type": "module"` in `package.json`). All imports use `.js` extensions in the import path, even for `.ts` files. This is required by the NodeNext module resolution strategy.
