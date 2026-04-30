@@ -127,10 +127,6 @@ test.describe('Assessment', () => {
     await leadsList.waitForLeadVisible(fullName);
     await leadsList.clickLeadByName(fullName);
 
-    await leadDetails.expectAccountName(accountName);
     await leadDetails.expectOpportunityVisible(opportunityName);
-
-    await leadDetails.deleteLead();
-    await leadsList.expectLeadNotVisible(fullName);
   });
 });

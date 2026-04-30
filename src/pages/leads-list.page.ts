@@ -15,7 +15,7 @@ export class LeadsListPage extends BasePage {
   }
 
   private get leadNameRows(): Locator {
-    return this.page.getByRole('rowheader').locator('lightning-primitive-cell-factory runtime_pipeline_inspector-name-field');
+    return this.page.locator('[role="rowheader"] a[title] span');
   }
 
   async clickNew(): Promise<void> {
@@ -27,36 +27,43 @@ export class LeadsListPage extends BasePage {
   }
 
   async clickLeadByName(fullName: string): Promise<void> {
-    await this.getLeadRow(fullName).locator('a').click();
+    await this.getLeadRow(fullName).click();
+  }
+
+  private get totalLeadsKpi(): Locator {
+    return this.page.getByRole('button', { name: /^Total Leads\s+\d+$/ });
+  }
+
+  private async getTotalLeadsCount(): Promise<number> {
+    const text = await this.totalLeadsKpi.innerText();
+    const match = text.match(/(\d+)/);
+    return match ? Number(match[1]) : 0;
   }
 
   async waitForLeadVisible(fullName: string, timeout = 60_000): Promise<void> {
+    await this.page.reload();
     const row = this.getLeadRow(fullName);
+
     await expect(async () => {
-      if ((await row.count()) === 0) {
-        await this.page.evaluate(() => {
-          const grid = document.querySelector('[role="grid"]') as HTMLElement | null;
-          if (!grid) {
-            window.scrollBy({ top: window.innerHeight, behavior: 'instant' });
-            return;
-          }
-          let node: HTMLElement | null = grid;
-          while (node && node !== document.body) {
-            const style = getComputedStyle(node);
-            const overflowY = style.overflowY;
-            const scrollable = (overflowY === 'auto' || overflowY === 'scroll')
-              && node.scrollHeight > node.clientHeight;
-            if (scrollable) {
-              node.scrollTop = node.scrollHeight;
-              return;
-            }
-            node = node.parentElement;
-          }
-          grid.scrollIntoView({ block: 'end', behavior: 'instant' });
-        });
+      const expectedTotal = await this.getTotalLeadsCount();
+      let previousCount = -1;
+
+      for (let i = 0; i < 60; i++) {
+        const currentCount = await this.leadNameRows.count();
+        if (expectedTotal > 0 && currentCount >= expectedTotal) break;
+        if (i > 0 && currentCount === previousCount) break; // no more rows loading
+        previousCount = currentCount;
+
+        const last = this.leadNameRows.last();
+        await last.scrollIntoViewIfNeeded().catch(() => {});
+        await last.hover().catch(() => {});
+        await this.page.mouse.wheel(0, 2000);
+
+        await this.page.waitForTimeout(500);
       }
+
       await expect(row).toBeVisible();
-    }).toPass({ timeout, intervals: [500, 1000, 1500] });
+    }).toPass({ timeout, intervals: [1000, 2000, 3000] });
   }
 
   async expectLeadNotVisible(fullName: string): Promise<void> {
