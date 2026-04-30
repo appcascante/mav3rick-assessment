@@ -5,12 +5,13 @@ import { expect, Locator, Page } from '@playwright/test';
 import { GmailClient } from '../api/clients/gmail.client.js';
 import { getRequiredEnv } from '../core/config/env.js';
 
-async function getVerificationCodeFromGmail(): Promise<string> {
+async function getVerificationCodeFromGmail(notBefore: Date): Promise<string> {
   const gmailClient = new GmailClient();
 
   return gmailClient.getUnreadSalesforceVerificationCode({
     timeoutMs: 60_000,
     pollIntervalMs: 3_000,
+    notBefore,
   });
 }
 
@@ -37,22 +38,25 @@ export async function ensureAuthenticatedSalesforceSession(
   page: Page,
   projectName?: string
 ): Promise<void> {
-  const mainLoginContainer: Locator = page.locator('#main #content');
-  const usernameInput: Locator = mainLoginContainer.getByRole('textbox', { name: 'Username' });
-  const passwordInput: Locator = mainLoginContainer.getByRole('textbox', { name: 'Password' });
-  const loginButton: Locator = mainLoginContainer.getByRole('button', { name: 'Log In' });
-  const verificationCodeInput: Locator = mainLoginContainer.getByRole('textbox', { name: 'Verification Code' });
-  const verifyButton: Locator = mainLoginContainer.getByRole('button', { name: 'Verify' });
+  const usernameInput: Locator = page.getByRole('textbox', { name: 'Username' });
+  const passwordInput: Locator = page.getByRole('textbox', { name: 'Password' });
+  const loginButton: Locator = page.getByRole('button', { name: 'Log In' });
+  const verificationCodeInput: Locator = page.getByRole('textbox', { name: 'Verification Code' });
+  const verifyButton: Locator = page.getByRole('button', { name: 'Verify' });
   const landingScreenContentContainer: Locator = page.locator('.contentArea');
   const verificationProblemHeading: Locator = page.getByRole('heading', { name: 'Problem Verifying Your Identity' });
   const verificationProblemMessage: Locator = page.getByText("We can't send you a verification code right now.");
+  const invalidCredentialsError: Locator = page.getByText(
+    'Please check your username and password',
+    { exact: false }
+  );
 
   const salesforceLoginUrl = getRequiredEnv('SALESFORCE_LOGIN_URL');
 
   await page.goto(salesforceLoginUrl);
 
   await expect(
-    landingScreenContentContainer.or(mainLoginContainer).or(verificationProblemHeading)
+    landingScreenContentContainer.or(usernameInput).or(verificationProblemHeading)
   ).toBeVisible({ timeout: 20_000 });
 
   if (await verificationProblemHeading.isVisible()) {
@@ -69,14 +73,29 @@ export async function ensureAuthenticatedSalesforceSession(
 
     return;
   }
-
-  await usernameInput.fill(getRequiredEnv('SALESFORCE_USERNAME'));
-  await passwordInput.fill(getRequiredEnv('SALESFORCE_PASSWORD'));
+  
+  await usernameInput.click();
+  await usernameInput.pressSequentially(getRequiredEnv('SALESFORCE_USERNAME'), { delay: 30 });
+  await passwordInput.click();
+  await passwordInput.pressSequentially(getRequiredEnv('SALESFORCE_PASSWORD'), { delay: 30 });
+  // Capture the moment we trigger the login so the Gmail poller can ignore
+  // any older verification emails sitting unread from previous attempts.
+  const loginInitiatedAt = new Date();
   await loginButton.click();
 
   await expect(
-    landingScreenContentContainer.or(verificationCodeInput).or(verificationProblemHeading)
+    landingScreenContentContainer
+      .or(verificationCodeInput)
+      .or(verificationProblemHeading)
+      .or(invalidCredentialsError)
   ).toBeVisible({ timeout: 20_000 });
+
+  if (await invalidCredentialsError.isVisible()) {
+    throw new Error(
+      'Salesforce rejected the credentials in SALESFORCE_USERNAME / SALESFORCE_PASSWORD. ' +
+      'Verify them in the .env file (the password may have expired or been reset).'
+    );
+  }
 
   if (await verificationProblemHeading.isVisible()) {
     const details =
@@ -86,7 +105,7 @@ export async function ensureAuthenticatedSalesforceSession(
   }
 
   if (await verificationCodeInput.isVisible()) {
-    const code = await getVerificationCodeFromGmail();
+    const code = await getVerificationCodeFromGmail(loginInitiatedAt);
     await verificationCodeInput.fill(code);
     await verifyButton.click();
   }

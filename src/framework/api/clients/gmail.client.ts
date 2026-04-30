@@ -5,6 +5,11 @@ import { getEnv, getRequiredEnv } from '../../core/config/env.js';
 export type SalesforceVerificationCodeOptions = {
   timeoutMs?: number;
   pollIntervalMs?: number;
+  /**
+   * Only accept verification emails received at or after this time. Prevents
+   * picking up stale codes from previous login attempts.
+   */
+  notBefore?: Date;
 };
 
 export class GmailClient {
@@ -31,18 +36,29 @@ export class GmailClient {
   ): Promise<string> {
     const timeoutMs = options.timeoutMs ?? 60_000;
     const pollIntervalMs = options.pollIntervalMs ?? 5_000;
+    const notBeforeMs = options.notBefore?.getTime() ?? 0;
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
-      const messages = await this.findUnreadSalesforceMessages();
+      const messages = await this.findUnreadSalesforceMessages(options.notBefore);
 
-      for (const message of messages) {
-        if (!message.id) {
-          continue;
-        }
+      // Hydrate every candidate, filter by arrival time, then sort newest-first
+      // so we always submit the freshest code Salesforce just sent.
+      const hydrated = await Promise.all(
+        messages
+          .filter((message): message is gmail_v1.Schema$Message & { id: string } => Boolean(message.id))
+          .map(async (message) => ({ message, full: await this.getMessage(message.id) }))
+      );
 
-        const fullMessage = await this.getMessage(message.id);
-        const body = this.getPlainTextBody(fullMessage);
+      const fresh = hydrated
+        .filter(({ full }) => {
+          const internalDate = Number(full.internalDate ?? 0);
+          return internalDate >= notBeforeMs;
+        })
+        .sort((a, b) => Number(b.full.internalDate ?? 0) - Number(a.full.internalDate ?? 0));
+
+      for (const { message, full } of fresh) {
+        const body = this.getPlainTextBody(full);
         const verificationCode = this.extractVerificationCode(body);
 
         if (!verificationCode) {
@@ -59,10 +75,12 @@ export class GmailClient {
     throw new Error('Timed out waiting for an unread Salesforce verification email.');
   }
 
-  private async findUnreadSalesforceMessages(): Promise<gmail_v1.Schema$Message[]> {
+  private async findUnreadSalesforceMessages(notBefore?: Date): Promise<gmail_v1.Schema$Message[]> {
+    // Gmail's `after:` operator takes a unix-second timestamp.
+    const afterClause = notBefore ? ` after:${Math.floor(notBefore.getTime() / 1000)}` : '';
     const response = await this.gmail.users.messages.list({
       userId: this.userId,
-      q: 'from:noreply@salesforce.com is:unread "Verification Code:"',
+      q: `from:noreply@salesforce.com is:unread "Verification Code:"${afterClause}`,
       maxResults: 10,
     });
 

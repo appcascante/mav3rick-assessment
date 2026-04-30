@@ -34,7 +34,14 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
       const context = await browser.newContext();
       const page = await context.newPage();
 
-      await ensureAuthenticatedSalesforceSession(page, project.name);
+      try {
+        await ensureAuthenticatedSalesforceSession(page, project.name);
+      } catch (error) {
+        const debugPath = path.join(process.cwd(), 'test-results', `auth-failure-${project.name}.png`);
+        await mkdir(path.dirname(debugPath), { recursive: true });
+        await page.screenshot({ path: debugPath, fullPage: true }).catch(() => {});
+        throw error;
+      }
       await context.close();
     } finally {
       await browser.close();

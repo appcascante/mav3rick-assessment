@@ -27,8 +27,12 @@ export class LeadDetailsPage extends BasePage {
     return this.page.getByRole('menuitem', { name: 'Delete' });
   }
 
+  private get deleteDialog(): Locator {
+    return this.page.getByRole('dialog', { name: /delete/i });
+  }
+
   private get deleteButton(): Locator {
-    return this.page.getByRole('button', { name: 'Delete', exact: true });
+    return this.deleteDialog.getByRole('button', { name: 'Delete', exact: true });
   }
 
   private get detailsTitle(): Locator {

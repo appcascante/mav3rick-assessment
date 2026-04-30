@@ -87,6 +87,20 @@ export class LeadFormComponent extends BasePage {
     return this.page.locator('ul.errorsList li a');
   }
 
+  /**
+   * Salesforce Lightning leaves stale combobox option panels in the DOM after
+   * they close, so a plain `getByRole('option', { name })` may match a hidden
+   * item from an earlier interaction and `click()` will hang waiting for it to
+   * become visible. Filter to the visible option in the freshly-opened panel.
+   */
+  private async clickComboboxOption(name: string): Promise<void> {
+    const option = this.page
+      .getByRole('option', { name, exact: true })
+      .locator('visible=true');
+
+    await option.first().click();
+  }
+
   async expectVisible(): Promise<void> {
     await expect(this.form).toBeVisible();
   }
@@ -101,43 +115,43 @@ export class LeadFormComponent extends BasePage {
     await this.emailInput.fill(data.email);
 
     await this.leadSourceCombobox.click();
-    await this.page.getByRole('option', { name: data.leadSource, exact: true }).click();
+    await this.clickComboboxOption(data.leadSource);
 
     await this.websiteInput.fill(data.website);
     await this.faxInput.fill(data.fax);
 
     await this.industryCombobox.click();
-    await this.page.getByRole('option', { name: data.industry, exact: true }).click();
+    await this.clickComboboxOption(data.industry);
 
     await this.leadStatusCombobox.click();
-    await this.page.getByRole('option', { name: data.leadStatus, exact: true }).click();
+    await this.clickComboboxOption(data.leadStatus);
 
     await this.annualRevenueInput.fill(data.annualRevenue.toString());
 
     await this.ratingCombobox.click();
-    await this.page.getByRole('option', { name: data.rating, exact: true }).click();
+    await this.clickComboboxOption(data.rating);
 
     await this.numberOfEmployeesInput.fill(data.numberOfEmployees.toString());
   }
 
   async setLeadSource(source: LeadSourceOption): Promise<void> {
     await this.leadSourceCombobox.click();
-    await this.page.getByRole('option', { name: source, exact: true }).click();
+    await this.clickComboboxOption(source);
   }
 
   async setIndustry(industry: IndustryOption): Promise<void> {
     await this.industryCombobox.click();
-    await this.page.getByRole('option', { name: industry, exact: true }).click();
+    await this.clickComboboxOption(industry);
   }
 
   async setLeadStatus(status: LeadStatusOption): Promise<void> {
     await this.leadStatusCombobox.click();
-    await this.page.getByRole('option', { name: status, exact: true }).click();
+    await this.clickComboboxOption(status);
   }
 
   async setRating(rating: RatingOption): Promise<void> {
     await this.ratingCombobox.click();
-    await this.page.getByRole('option', { name: rating, exact: true }).click();
+    await this.clickComboboxOption(rating);
   }
 
   async expectValidationError(expectedFields: string[]): Promise<void> {

@@ -15,7 +15,7 @@ export class LeadsListPage extends BasePage {
   }
 
   private get leadNameRows(): Locator {
-    return this.page.getByRole('rowheader');
+    return this.page.getByRole('rowheader').locator('lightning-primitive-cell-factory runtime_pipeline_inspector-name-field');
   }
 
   async clickNew(): Promise<void> {
@@ -30,14 +30,33 @@ export class LeadsListPage extends BasePage {
     await this.getLeadRow(fullName).locator('a').click();
   }
 
-  async waitForLeadVisible(fullName: string, timeout = 30_000): Promise<void> {
+  async waitForLeadVisible(fullName: string, timeout = 60_000): Promise<void> {
     const row = this.getLeadRow(fullName);
     await expect(async () => {
-      await this.page.getByRole('row').last().evaluate((el) => {
-        el.scrollIntoView({ block: 'start', behavior: 'instant' });
-      });
+      if ((await row.count()) === 0) {
+        await this.page.evaluate(() => {
+          const grid = document.querySelector('[role="grid"]') as HTMLElement | null;
+          if (!grid) {
+            window.scrollBy({ top: window.innerHeight, behavior: 'instant' });
+            return;
+          }
+          let node: HTMLElement | null = grid;
+          while (node && node !== document.body) {
+            const style = getComputedStyle(node);
+            const overflowY = style.overflowY;
+            const scrollable = (overflowY === 'auto' || overflowY === 'scroll')
+              && node.scrollHeight > node.clientHeight;
+            if (scrollable) {
+              node.scrollTop = node.scrollHeight;
+              return;
+            }
+            node = node.parentElement;
+          }
+          grid.scrollIntoView({ block: 'end', behavior: 'instant' });
+        });
+      }
       await expect(row).toBeVisible();
-    }).toPass({ timeout });
+    }).toPass({ timeout, intervals: [500, 1000, 1500] });
   }
 
   async expectLeadNotVisible(fullName: string): Promise<void> {
